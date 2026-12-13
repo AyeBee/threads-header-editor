@@ -46,7 +46,11 @@ canvas{display:block;width:100%;height:auto;aspect-ratio:1/1}
 .layers li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px;align-items:center;border-radius:8px}
 .layers li.drop-before{box-shadow:0 -3px var(--lime)}.layers li.drop-after{box-shadow:0 3px var(--lime)}
 .layers li.dragging{opacity:.65}
-.layer-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+.layer-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;touch-action:none;user-select:none;cursor:grab}
+.layer-name:active{cursor:grabbing}
+.layer-remove{display:grid;place-items:center;min-width:42px;min-height:42px}
+.layer-remove:hover{color:#ffb4ad;border-color:#ffb4ad}
+.layer-remove svg{display:block;width:20px;height:20px;pointer-events:none}
 .layer-name[aria-pressed=true]{border-color:var(--lime);color:var(--lime)}
 .layer-grip{touch-action:none;user-select:none;cursor:grab;padding-inline:10px}
 .layer-grip:active{cursor:grabbing}
@@ -58,7 +62,7 @@ canvas{display:block;width:100%;height:auto;aspect-ratio:1/1}
 <body><main>
 <header><p class="tag">画像トリミングツール</p><h1>Threads ヘッダー画像ビューアー</h1><p class="intro">写真を切り抜いて、Threadsのプロフィールでどう見えるか確認できます。</p></header>
 <section class="panel" aria-label="画像のプレビューと書き出し">
-<div class="top"><label class="pick" for="file"><span id="pick-text">写真を選ぶ（最大4枚）</span><input class="sr" id="file" type="file" multiple accept="image/jpeg,image/png,image/webp,image/avif,image/gif,image/bmp"></label><span class="label">1:1 ／ 1920 × 1920 px</span></div>
+<div class="top"><label class="pick" for="file"><span id="pick-text">写真を選ぶ（最大4枚）</span><input class="sr" id="file" type="file" multiple accept="image/jpeg,image/png,image/webp,image/avif,image/gif,image/bmp"></label></div>
 <div class="frame" id="frame" tabindex="0" aria-label="切り抜きプレビュー。ドラッグまたは矢印キーで位置を移動、2本指のピンチで拡大・縮小">
 <canvas id="canvas" width="1920" height="1920" aria-label="書き出される画像のプレビュー"></canvas><div class="guide normal" id="normal" aria-hidden="true"></div><div class="guide expanded" id="expanded" aria-hidden="true"></div><div class="guide safe" id="safe" aria-hidden="true" hidden></div><div class="selection" id="selection" aria-hidden="true" hidden></div><div class="placeholder" id="placeholder">写真を最大4枚まで選択<br>またはここにドロップ</div>
 </div>
@@ -71,10 +75,10 @@ canvas{display:block;width:100%;height:auto;aspect-ratio:1/1}
 <div class="controls"><label class="zoom" for="zoom">拡大 <input id="zoom" type="range" min="25" max="400" step="1" value="100" disabled><output id="pct" for="zoom">100%</output></label><button type="button" id="reset" disabled>位置・拡大をリセット</button></div>
 <fieldset class="layers" id="layer-panel" hidden>
 <legend>写真 <span id="layer-count">0 / 4</span></legend>
-<p>名前を押すとその写真を編集できます。左のつまみをドラッグして重ね順を変更。上の写真ほど手前に表示されます。</p>
+<p>ファイル名をドラッグして重ね順を変更できます。上の写真ほど手前に表示されます。</p>
 <ol id="layer-list" aria-label="写真の重ね順（上が手前）"></ol>
 </fieldset>
-<p class="help">選んだ写真は、プレビュー上でドラッグして移動、2本指でピンチして拡大・縮小できます。</p>
+<p class="help">プレビューの写真を押すと選択できます。ドラッグで移動、2本指で拡大・縮小できます。</p>
 <fieldset class="edits">
 <legend>選んだ写真と全体の背景</legend>
 <div class="controls"><label for="fit">配置</label><select id="fit" disabled><option value="cover">枠いっぱい</option><option value="contain">写真全体を残す</option></select><label class="toggle"><input id="upscale" type="checkbox" checked disabled>小さい画像を拡大</label></div>
@@ -88,6 +92,42 @@ canvas{display:block;width:100%;height:auto;aspect-ratio:1/1}
 <p class="privacy">写真はブラウザ内で処理し、サーバーに送信・保存しません。</p>
 </section>
 </main>
+<template id="trash-icon"><!-- @license lucide-static v0.468.0 - ISC -->
+<svg aria-hidden="true" focusable="false"
+  class="lucide lucide-trash-2"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M3 6h18" />
+  <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+  <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+  <line x1="10" x2="10" y1="11" y2="17" />
+  <line x1="14" x2="14" y1="11" y2="17" />
+</svg></template>
+<!-- Lucide trash-2, v0.468.0: https://lucide.dev/icons/trash
+ISC License
+
+Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2022.
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ -->
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -131,6 +171,7 @@ function drawPhoto(photo){
   photo.x=clamp(photo.x,Math.abs(w-W)/2);photo.y=clamp(photo.y,Math.abs(h-H)/2);
   const ax=(W-w)/2+photo.x,ay=(H-h)/2+photo.y,right=ax+w,bottom=ay+h;
   const fade=Math.min(photo.feather,w/2,h/2);
+  photo.bounds={ax,ay,right,bottom,w,h,fade};
   ctx.imageSmoothingQuality='high';
   if(photo===active){
     $('scale-note').textContent='選択中：'+im.naturalWidth+' × '+im.naturalHeight+' px ／ 拡大率 約 '+Math.round(scale*100)+'%';
@@ -202,20 +243,29 @@ function refreshList(focus=''){
     });
     const name=document.createElement('button');name.type='button';name.className='layer-name';name.textContent=photo.name;
     name.setAttribute('aria-pressed',String(photo===active));name.title=photo.name;
-    name.addEventListener('click',()=>choose(photo,true));
-    const del=document.createElement('button');del.type='button';del.className='layer-remove';del.textContent='削除';del.disabled=loading;
+    let dragged=false;
+    name.addEventListener('pointerdown',e=>{dragged=false;startLayerDrag(e,name,row,i);});
+    name.addEventListener('pointermove',trackLayerDrag);
+    name.addEventListener('pointerup',e=>{dragged=finishLayerDrag(e,true,'name');});
+    name.addEventListener('pointercancel',e=>{dragged=finishLayerDrag(e,false);});
+    name.addEventListener('lostpointercapture',e=>{if(layerDrag)dragged=finishLayerDrag(e,false);});
+    name.addEventListener('click',e=>{if(!dragged||e.detail===0)choose(photo,true);dragged=false;});
+    const del=document.createElement('button');del.type='button';del.className='layer-remove';del.disabled=loading;
+    del.title='写真を削除';del.append($('trash-icon').content.cloneNode(true));
     del.setAttribute('aria-label',photo.name+'を削除');
     del.addEventListener('click',()=>{photos.splice(i,1);choose(photo===active?photos[Math.min(i,photos.length-1)]:active,true);message(photos.length?'写真を1枚削除しました。':'写真を選んでください。');if(!photos.length)$('file').focus();});
     row.append(grip,name,del);list.append(row);
     if(photo===active&&focus)(focus==='grip'?grip:name).focus();
   });
 }
-function moveLayer(from,to,focus=false){
+function moveLayer(from,to,focus=''){
   if(from===to)return;
   const [photo]=photos.splice(from,1);
   photos.splice(to,0,photo);
   render();refreshList();
-  if(focus)$('layer-list').children[to]?.firstElementChild?.focus();
+  const row=$('layer-list').children[to];
+  if(focus==='name')row?.children[1]?.focus();
+  else if(focus)row?.firstElementChild?.focus();
   message(photo.name+'の重ね順を変更しました。');
 }
 function startLayerDrag(e,grip,row,index){
@@ -239,11 +289,43 @@ function trackLayerDrag(e){
     d.over.classList.add(slot===rows.length?'drop-after':'drop-before');
   }
 }
-function finishLayerDrag(e,commit){
-  const d=layerDrag;if(!d||d.id!==e.pointerId)return;
+function finishLayerDrag(e,commit,focus='grip'){
+  const d=layerDrag;if(!d||d.id!==e.pointerId)return false;
   layerDrag=null;d.row.classList.remove('dragging');
   d.over?.classList.remove('drop-before','drop-after');
-  if(commit&&d.started)moveLayer(d.from,d.to,true);
+  if(commit&&d.started)moveLayer(d.from,d.to,focus);
+  return d.started;
+}
+const HIT=96;
+function alphaSample(image){
+  try{
+    const c=document.createElement('canvas');c.width=c.height=HIT;
+    const context=c.getContext('2d',{willReadFrequently:true});
+    context.drawImage(image,0,0,HIT,HIT);
+    const rgba=context.getImageData(0,0,HIT,HIT).data;
+    if(!rgba.some((value,i)=>i%4===3&&value<250))return null;
+    return Uint8Array.from({length:HIT*HIT},(_,i)=>rgba[i*4+3]);
+  }catch{return null;}
+}
+function photoAt(point){
+  const px=point.x+W/2,py=point.y+H/2;
+  for(const photo of photos){
+    const b=photo.bounds;
+    if(!b||px<b.ax||px>=b.right||py<b.ay||py>=b.bottom)continue;
+    let a=1;
+    if(photo.alpha){
+      const col=Math.floor((px-b.ax)*HIT/b.w),row=Math.floor((py-b.ay)*HIT/b.h);
+      a=photo.alpha[row*HIT+col]/255;
+    }
+    if(b.fade>0){
+      if(b.ax>=0)a*=Math.min(1,(px-b.ax)/b.fade);
+      if(b.ay>=0)a*=Math.min(1,(py-b.ay)/b.fade);
+      if(b.right<=W)a*=Math.min(1,(b.right-px)/b.fade);
+      if(b.bottom<=H)a*=Math.min(1,(b.bottom-py)/b.fade);
+    }
+    if(a>.03)return photo;
+  }
+  return null;
 }
 function arrange(batch){
   batch.forEach((photo,i)=>{
@@ -267,7 +349,7 @@ async function load(files){
     try{
       const picked=new Image();picked.src=url;await picked.decode();
       const alone=first&&!added.length;
-      added.push({image:picked,name:file.name||'写真',x:0,y:0,fit:alone?'cover':'contain',zoom:alone?100:44,upscale:true,feather:0});
+      added.push({image:picked,alpha:alphaSample(picked),name:file.name||'写真',x:0,y:0,fit:alone?'cover':'contain',zoom:alone?100:44,upscale:true,feather:0});
     }catch{rejected++;}finally{URL.revokeObjectURL(url);}
   }
   if(first&&added.length>1)arrange(added);
@@ -312,7 +394,13 @@ function zoomAround(percent,before,after,base){
 function snapshot(){const percent=Number(zoom.value);return {x,y,percent,scale:imageScale(percent)};}
 frame.addEventListener('pointerdown',e=>{
   if(!image||pointers.size>=2||e.button!==0)return;
-  pointers.set(e.pointerId,coords(e));frame.setPointerCapture(e.pointerId);
+  const point=coords(e);
+  if(!pointers.size){
+    const hit=photoAt(point);
+    if(!hit)return;
+    if(hit!==active)choose(hit);
+  }
+  pointers.set(e.pointerId,point);frame.setPointerCapture(e.pointerId);
   if(pointers.size===2)pinch={...pair(),base:snapshot()};
 });
 frame.addEventListener('pointermove',e=>{
