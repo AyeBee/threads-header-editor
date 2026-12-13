@@ -6,8 +6,8 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:">
 <title>Threads ヘッダー画像ビューアー</title>
-<link rel="stylesheet" href="./styles/editor.css">
-<script type="module" src="./src/editor.js"></script>
+<link rel="stylesheet" href="./styles/editor.css?v=save-preview">
+<script type="module" src="./src/editor.js?v=save-preview"></script>
 </head>
 <body><main>
 <header><p class="tag">画像トリミングツール</p><h1>Threads ヘッダー画像ビューアー</h1><p class="intro">写真を切り抜いて、Threadsのプロフィールでどう見えるか確認できます。</p></header>
@@ -49,7 +49,14 @@
 <div class="controls"><label class="zoom" for="transparency">透過率 <input id="transparency" type="range" min="0" max="100" value="0" disabled><output id="transparency-value" for="transparency">0%</output></label><span class="help">0%は不透明、100%は完全に透明</span></div>
 <p id="scale-note"></p>
 </fieldset>
-<div class="controls"><label for="format">形式</label><select id="format" disabled><option value="image/png">PNG</option><option value="image/jpeg">JPEG</option></select><button class="primary" type="button" id="save" disabled>1920 × 1920 でダウンロード</button></div>
+<div class="controls"><label for="format">形式</label><select id="format" disabled><option value="image/png">PNG</option><option value="image/jpeg">JPEG</option></select><button class="primary" type="button" id="save" disabled>1920 × 1920 でダウンロード</button><button type="button" id="show-export" disabled>画像を表示して保存</button></div>
+<section class="export-panel" id="export-panel" aria-labelledby="export-title" hidden>
+<h2 id="export-title" tabindex="-1">保存用の画像</h2>
+<p class="help">画像を長押し（PCでは右クリック）して保存してください。</p>
+<img id="export-image" width="1920" height="1920" alt="書き出したヘッダー画像">
+<button type="button" id="share-export" hidden>画像を共有</button>
+<p class="help" id="share-status" role="status"></p>
+</section>
 <p class="status" id="status" role="status" aria-live="polite"></p>
 <p class="help">青とピンクの線は、iPhone版Threadsで写真が見える範囲の目安です。文字やロゴは、普段も見えるよう青い線の内側に置くのがおすすめです。ガイド線は保存画像には入りません。</p>
 <p class="privacy">写真はブラウザ内で処理し、サーバーに送信・保存しません。</p>

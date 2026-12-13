@@ -3,6 +3,8 @@ import { processed } from './image-effects.js';
 'use strict';
 const $ = id => document.getElementById(id);
 const canvas = $('canvas'), frame = $('frame'), zoom = $('zoom'), status = $('status'), save = $('save');
+const showExport=$('show-export'), exportPanel=$('export-panel'), exportImage=$('export-image'), shareExport=$('share-export');
+let exportUrl=null, exportFile=null;
 const ctx = canvas.getContext('2d');
 const layer = document.createElement('canvas');
 const fit = $('fit'), upscale = $('upscale'), paint = $('paint'), background = $('background'), feather = $('feather');
@@ -104,7 +106,7 @@ function updateControls(){
   $('placeholder').hidden=photos.length>0;
   frame.classList.toggle('ready',photos.length>0);
   zoom.disabled=$('reset').disabled=$('format').disabled=fit.disabled=upscale.disabled=feather.disabled=effect.disabled=strength.disabled=transparency.disabled=!image;
-  save.disabled=!image||loading||exporting;
+  save.disabled=showExport.disabled=!image||loading||exporting;
 }
 function choose(photo,focus=false){
   flushEffect();
@@ -331,10 +333,10 @@ frame.addEventListener('keydown',e=>{
   switch(e.key){case 'ArrowLeft':x-=step;break;case 'ArrowRight':x+=step;break;case 'ArrowUp':y-=step;break;case 'ArrowDown':y+=step;break;default:return;}
   e.preventDefault();render();
 });
-save.addEventListener('click',()=>{
+function exportHeader(present){
   if(!image||loading||exporting)return;
   flushEffect();
-  exporting=true;save.disabled=true;
+  exporting=true;save.disabled=showExport.disabled=true;
   const jpeg=$('format').value==='image/jpeg';
   let source=canvas;
   if(jpeg){
@@ -343,10 +345,39 @@ save.addEventListener('click',()=>{
     source=copy;
   }
   source.toBlob(blob=>{
-    exporting=false;save.disabled=!image||loading;
+    exporting=false;save.disabled=showExport.disabled=!image||loading;
     if(!blob){message('画像を書き出せませんでした。',true);return;}
+    const filename='threads-header-1920x1920.'+(jpeg?'jpg':'png');
+    if(present){showSavedImage(blob,filename);return;}
     const a=document.createElement('a'), url=URL.createObjectURL(blob);
-    a.href=url;a.download='threads-header-1920x1920.'+(jpeg?'jpg':'png');
+    a.href=url;a.download=filename;
     document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
   },jpeg?'image/jpeg':'image/png',0.94);
+}
+
+function showSavedImage(blob,filename){
+  const previousUrl=exportUrl;
+  exportUrl=URL.createObjectURL(blob);
+  exportImage.src=exportUrl;
+  if(previousUrl)URL.revokeObjectURL(previousUrl);
+  exportFile=null;
+  if(typeof navigator.share==='function'&&typeof navigator.canShare==='function'){
+    const candidate=new File([blob],filename,{type:blob.type});
+    if(navigator.canShare({files:[candidate]}))exportFile=candidate;
+  }
+  shareExport.hidden=!exportFile;
+  $('share-status').textContent='';
+  exportPanel.hidden=false;
+  $('export-title').focus();
+}
+
+save.addEventListener('click',()=>exportHeader(false));
+showExport.addEventListener('click',()=>exportHeader(true));
+shareExport.addEventListener('click',async()=>{
+  if(!exportFile)return;
+  $('share-status').textContent='';
+  try{await navigator.share({files:[exportFile]});}
+  catch(error){
+    if(error.name!=='AbortError')$('share-status').textContent='共有できませんでした。画像を長押し（PCでは右クリック）して保存してください。';
+  }
 });
