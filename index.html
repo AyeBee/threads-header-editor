@@ -45,7 +45,7 @@ canvas{display:block;width:100%;height:auto;aspect-ratio:1/1}
 <header><p class="tag">画像トリミングツール</p><h1>Threads ヘッダー画像ビューアー</h1><p class="intro">写真を切り抜いて、Threadsのプロフィールでどう見えるか確認できます。</p></header>
 <section class="panel" aria-label="画像のプレビューと書き出し">
 <div class="top"><label class="pick" for="file">写真を選ぶ<input class="sr" id="file" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif,image/bmp"></label><span class="label">1:1 ／ 1920 × 1920 px</span></div>
-<div class="frame" id="frame" tabindex="0" aria-label="切り抜きプレビュー。写真の選択後、ドラッグまたは矢印キーで位置を調整">
+<div class="frame" id="frame" tabindex="0" aria-label="切り抜きプレビュー。ドラッグまたは矢印キーで位置を移動、2本指のピンチで拡大・縮小">
 <canvas id="canvas" width="1920" height="1920" aria-label="書き出される画像のプレビュー"></canvas><div class="guide normal" id="normal" aria-hidden="true"></div><div class="guide expanded" id="expanded" aria-hidden="true"></div><div class="guide safe" id="safe" aria-hidden="true" hidden></div><div class="placeholder" id="placeholder">写真を選択<br>またはここにドロップ</div>
 </div>
 <div class="legend"><span><i class="sw"></i>白枠：書き出し 1920 × 1920 px</span></div>
@@ -55,6 +55,7 @@ canvas{display:block;width:100%;height:auto;aspect-ratio:1/1}
 <label class="toggle"><input id="safe-toggle" type="checkbox"><span><i class="sw dash"></i>緑：文字やロゴを置く目安</span></label>
 </div>
 <div class="controls"><label class="zoom" for="zoom">拡大 <input id="zoom" type="range" min="25" max="400" step="1" value="100" disabled><output id="pct" for="zoom">100%</output></label><button type="button" id="reset" disabled>位置・拡大をリセット</button></div>
+<p class="help">画像の上でドラッグすると移動、2本指でピンチすると拡大・縮小できます。</p>
 <fieldset class="edits">
 <legend>画像と背景</legend>
 <div class="controls"><label for="fit">配置</label><select id="fit" disabled><option value="cover">枠いっぱい</option><option value="contain">写真全体を残す</option></select><label class="toggle"><input id="upscale" type="checkbox" checked disabled>小さい画像を拡大</label></div>
@@ -76,7 +77,8 @@ const ctx = canvas.getContext('2d');
 const layer = document.createElement('canvas');
 const fit = $('fit'), upscale = $('upscale'), paint = $('paint'), background = $('background'), feather = $('feather');
 const W = canvas.width, H = canvas.height;
-let image = null, x = 0, y = 0, drag = null, generation = 0, loading = false, exporting = false;
+let image = null, x = 0, y = 0, pinch = null, generation = 0, loading = false, exporting = false;
+const pointers = new Map();
 const clamp = (n, max) => Math.max(-max, Math.min(max, n));
 function fadeEdge(context,x0,y0,x1,y1){
   const gradient=context.createLinearGradient(x0,y0,x1,y1);
@@ -85,13 +87,16 @@ function fadeEdge(context,x0,y0,x1,y1){
   context.fillStyle=gradient;
   context.fillRect(0,0,W,H);
 }
+function imageScale(percent){
+  const fitScale=(fit.value==='contain'?Math.min:Math.max)(W/image.naturalWidth,H/image.naturalHeight);
+  const wanted=fitScale*percent/100;
+  return upscale.checked?wanted:Math.min(wanted,1);
+}
 function render(){
   ctx.clearRect(0,0,W,H);
   if(!image) return;
   if(paint.checked){ctx.fillStyle=background.value;ctx.fillRect(0,0,W,H);}
-  const fitScale = (fit.value==='contain'?Math.min:Math.max)(W/image.naturalWidth,H/image.naturalHeight);
-  const wanted = fitScale*Number(zoom.value)/100;
-  const scale = upscale.checked?wanted:Math.min(wanted,1);
+  const scale=imageScale(Number(zoom.value));
   const w=image.naturalWidth*scale,h=image.naturalHeight*scale;
   x=clamp(x,Math.abs(w-W)/2);y=clamp(y,Math.abs(h-H)/2);
   const ax=(W-w)/2+x, ay=(H-h)/2+y, right=ax+w, bottom=ay+h;
@@ -116,7 +121,7 @@ function render(){
   mask.globalCompositeOperation='source-over';
   ctx.drawImage(layer,0,0);
 }
-function reset(){x=0;y=0;zoom.value='100';$('pct').value='100%';render();}
+function reset(){x=0;y=0;zoom.value='100';$('pct').value='100%';pointers.clear();pinch=null;render();}
 function message(value, error=false){status.textContent=value;status.classList.toggle('err',error);}
 async function load(file){
   if(!file) return;
@@ -132,7 +137,6 @@ async function load(file){
     await picked.decode();
     if(version!==generation) return;
     image=picked;
-    drag=null;
     frame.classList.add('ready');$('placeholder').hidden=true;
     zoom.disabled=$('reset').disabled=$('format').disabled=fit.disabled=upscale.disabled=feather.disabled=false;
     reset();
@@ -158,17 +162,49 @@ feather.addEventListener('input',()=>{$('feather-value').value=feather.value+' p
 frame.addEventListener('dragover',e=>{e.preventDefault();frame.classList.add('over');});
 frame.addEventListener('dragleave',()=>frame.classList.remove('over'));
 frame.addEventListener('drop',e=>{e.preventDefault();frame.classList.remove('over');load(e.dataTransfer.files[0]);});
+function coords(event){
+  const rect=canvas.getBoundingClientRect();
+  return {x:(event.clientX-rect.left)*W/rect.width-W/2,y:(event.clientY-rect.top)*H/rect.height-H/2};
+}
+function pair(){
+  const [a,b]=pointers.values();
+  return {center:{x:(a.x+b.x)/2,y:(a.y+b.y)/2},distance:Math.hypot(a.x-b.x,a.y-b.y)};
+}
+function zoomAround(percent,before,after,base){
+  const next=Math.min(Number(zoom.max),Math.max(Number(zoom.min),Math.round(percent)));
+  const ratio=imageScale(next)/base.scale;
+  x=after.x-(before.x-base.x)*ratio;
+  y=after.y-(before.y-base.y)*ratio;
+  zoom.value=String(next);$('pct').value=next+'%';render();
+}
+function snapshot(){const percent=Number(zoom.value);return {x,y,percent,scale:imageScale(percent)};}
 frame.addEventListener('pointerdown',e=>{
-  if(!image||drag||e.button!==0)return;
-  drag={id:e.pointerId,px:e.clientX,py:e.clientY};frame.setPointerCapture(e.pointerId);
+  if(!image||pointers.size>=2||e.button!==0)return;
+  pointers.set(e.pointerId,coords(e));frame.setPointerCapture(e.pointerId);
+  if(pointers.size===2)pinch={...pair(),base:snapshot()};
 });
 frame.addEventListener('pointermove',e=>{
-  if(!drag||e.pointerId!==drag.id)return;
-  const rect=canvas.getBoundingClientRect();
-  x+=(e.clientX-drag.px)*W/rect.width;y+=(e.clientY-drag.py)*H/rect.height;
-  drag.px=e.clientX;drag.py=e.clientY;render();
+  const prev=pointers.get(e.pointerId);
+  if(!prev)return;
+  const point=coords(e);pointers.set(e.pointerId,point);
+  if(pointers.size===2 && pinch){
+    const now=pair();
+    if(pinch.distance<1){pinch={...now,base:snapshot()};return;}
+    zoomAround(pinch.base.percent*now.distance/pinch.distance,pinch.center,now.center,pinch.base);
+  }else{
+    x+=point.x-prev.x;y+=point.y-prev.y;render();
+  }
 });
-for(const event of ['pointerup','pointercancel','lostpointercapture'])frame.addEventListener(event,e=>{if(e.pointerId===drag?.id)drag=null;});
+for(const event of ['pointerup','pointercancel','lostpointercapture'])frame.addEventListener(event,e=>{
+  if(pointers.delete(e.pointerId))pinch=null;
+});
+frame.addEventListener('wheel',e=>{
+  if(!image||!e.ctrlKey||pointers.size)return;
+  e.preventDefault();
+  const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?300:1);
+  const point=coords(e),base=snapshot();
+  zoomAround(base.percent*Math.exp(Math.max(-.35,Math.min(.35,-delta*.012))),point,point,base);
+},{passive:false});
 frame.addEventListener('keydown',e=>{
   if(!image)return;
   const step=e.shiftKey?5:25;
