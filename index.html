@@ -39,14 +39,28 @@ canvas{display:block;width:100%;height:auto;aspect-ratio:1/1}
 .edits input[type=color]{width:48px;height:36px;padding:3px;border:1px solid var(--line);border-radius:6px;background:#29273a;vertical-align:middle}
 .edits input[type=range]{max-width:40vw;accent-color:var(--lime)}
 #scale-note{margin-top:8px;color:var(--muted);font-size:13px}
+.layers{margin-top:16px;border:1px solid var(--line);border-radius:12px;padding:10px 12px 12px}
+.layers legend{padding:0 7px;color:var(--muted);font-size:13px}
+.layers p{color:var(--muted);font-size:13px}
+.layers ol{list-style:none;margin:8px 0;padding:0;display:grid;gap:6px}
+.layers li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px;align-items:center;border-radius:8px}
+.layers li.drop-before{box-shadow:0 -3px var(--lime)}.layers li.drop-after{box-shadow:0 3px var(--lime)}
+.layers li.dragging{opacity:.65}
+.layer-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+.layer-name[aria-pressed=true]{border-color:var(--lime);color:var(--lime)}
+.layer-grip{touch-action:none;user-select:none;cursor:grab;padding-inline:10px}
+.layer-grip:active{cursor:grabbing}
+.layer-remove{padding-inline:10px}
+.selection{position:absolute;border:1px dashed #fff;pointer-events:none;box-shadow:inset 0 0 0 1px #0008}
+.pick:has(input:disabled){opacity:.5;cursor:not-allowed}
 </style>
 </head>
 <body><main>
 <header><p class="tag">画像トリミングツール</p><h1>Threads ヘッダー画像ビューアー</h1><p class="intro">写真を切り抜いて、Threadsのプロフィールでどう見えるか確認できます。</p></header>
 <section class="panel" aria-label="画像のプレビューと書き出し">
-<div class="top"><label class="pick" for="file">写真を選ぶ<input class="sr" id="file" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif,image/bmp"></label><span class="label">1:1 ／ 1920 × 1920 px</span></div>
+<div class="top"><label class="pick" for="file"><span id="pick-text">写真を選ぶ（最大4枚）</span><input class="sr" id="file" type="file" multiple accept="image/jpeg,image/png,image/webp,image/avif,image/gif,image/bmp"></label><span class="label">1:1 ／ 1920 × 1920 px</span></div>
 <div class="frame" id="frame" tabindex="0" aria-label="切り抜きプレビュー。ドラッグまたは矢印キーで位置を移動、2本指のピンチで拡大・縮小">
-<canvas id="canvas" width="1920" height="1920" aria-label="書き出される画像のプレビュー"></canvas><div class="guide normal" id="normal" aria-hidden="true"></div><div class="guide expanded" id="expanded" aria-hidden="true"></div><div class="guide safe" id="safe" aria-hidden="true" hidden></div><div class="placeholder" id="placeholder">写真を選択<br>またはここにドロップ</div>
+<canvas id="canvas" width="1920" height="1920" aria-label="書き出される画像のプレビュー"></canvas><div class="guide normal" id="normal" aria-hidden="true"></div><div class="guide expanded" id="expanded" aria-hidden="true"></div><div class="guide safe" id="safe" aria-hidden="true" hidden></div><div class="selection" id="selection" aria-hidden="true" hidden></div><div class="placeholder" id="placeholder">写真を最大4枚まで選択<br>またはここにドロップ</div>
 </div>
 <div class="legend"><span><i class="sw"></i>白枠：書き出し 1920 × 1920 px</span></div>
 <div class="guide-options" role="group" aria-label="表示ガイド">
@@ -55,9 +69,14 @@ canvas{display:block;width:100%;height:auto;aspect-ratio:1/1}
 <label class="toggle"><input id="safe-toggle" type="checkbox"><span><i class="sw dash"></i>緑：文字やロゴを置く目安</span></label>
 </div>
 <div class="controls"><label class="zoom" for="zoom">拡大 <input id="zoom" type="range" min="25" max="400" step="1" value="100" disabled><output id="pct" for="zoom">100%</output></label><button type="button" id="reset" disabled>位置・拡大をリセット</button></div>
-<p class="help">画像の上でドラッグすると移動、2本指でピンチすると拡大・縮小できます。</p>
+<fieldset class="layers" id="layer-panel" hidden>
+<legend>写真 <span id="layer-count">0 / 4</span></legend>
+<p>名前を押すとその写真を編集できます。左のつまみをドラッグして重ね順を変更。上の写真ほど手前に表示されます。</p>
+<ol id="layer-list" aria-label="写真の重ね順（上が手前）"></ol>
+</fieldset>
+<p class="help">選んだ写真は、プレビュー上でドラッグして移動、2本指でピンチして拡大・縮小できます。</p>
 <fieldset class="edits">
-<legend>画像と背景</legend>
+<legend>選んだ写真と全体の背景</legend>
 <div class="controls"><label for="fit">配置</label><select id="fit" disabled><option value="cover">枠いっぱい</option><option value="contain">写真全体を残す</option></select><label class="toggle"><input id="upscale" type="checkbox" checked disabled>小さい画像を拡大</label></div>
 <div class="controls"><label class="toggle"><input id="paint" type="checkbox" checked>余白を塗る</label><label for="background">背景色</label><input type="color" id="background" value="#ffffff"><label class="zoom" for="feather">端のぼかし <input id="feather" type="range" min="0" max="320" value="0" disabled><output id="feather-value" for="feather">0 px</output></label></div>
 <p class="help">拡大は補間で、元写真にないディテールは復元しません。ぼかしは写真の端を背景になじませます。余白を塗らない場合、PNGでは透明、JPEGでは白になります。</p>
@@ -77,7 +96,9 @@ const ctx = canvas.getContext('2d');
 const layer = document.createElement('canvas');
 const fit = $('fit'), upscale = $('upscale'), paint = $('paint'), background = $('background'), feather = $('feather');
 const W = canvas.width, H = canvas.height;
-let image = null, x = 0, y = 0, pinch = null, generation = 0, loading = false, exporting = false;
+let image=null,x=0,y=0,pinch=null,loading=false,exporting=false,active=null,layerDrag=null;
+const photos=[];
+const MAX=4;
 const pointers = new Map();
 const clamp = (n, max) => Math.max(-max, Math.min(max, n));
 function fadeEdge(context,x0,y0,x1,y1){
@@ -87,24 +108,43 @@ function fadeEdge(context,x0,y0,x1,y1){
   context.fillStyle=gradient;
   context.fillRect(0,0,W,H);
 }
-function imageScale(percent){
-  const fitScale=(fit.value==='contain'?Math.min:Math.max)(W/image.naturalWidth,H/image.naturalHeight);
+function scalePhoto(im,mode,allow,percent){
+  const fitScale=(mode==='contain'?Math.min:Math.max)(W/im.naturalWidth,H/im.naturalHeight);
   const wanted=fitScale*percent/100;
-  return upscale.checked?wanted:Math.min(wanted,1);
+  return allow?wanted:Math.min(wanted,1);
 }
+function imageScale(percent){return scalePhoto(image,fit.value,upscale.checked,percent);}
 function render(){
   ctx.clearRect(0,0,W,H);
-  if(!image) return;
+  const outline=$('selection');
+  outline.hidden=true;
+  if(!image){$('scale-note').textContent='';return;}
   if(paint.checked){ctx.fillStyle=background.value;ctx.fillRect(0,0,W,H);}
-  const scale=imageScale(Number(zoom.value));
-  const w=image.naturalWidth*scale,h=image.naturalHeight*scale;
-  x=clamp(x,Math.abs(w-W)/2);y=clamp(y,Math.abs(h-H)/2);
-  const ax=(W-w)/2+x, ay=(H-h)/2+y, right=ax+w, bottom=ay+h;
-  const fade=Math.min(Number(feather.value),w/2,h/2);
+  Object.assign(active,{x,y,fit:fit.value,upscale:upscale.checked,zoom:Number(zoom.value),feather:Number(feather.value)});
+  for(let i=photos.length-1;i>=0;i--)drawPhoto(photos[i]);
+  x=active.x;y=active.y;
+}
+function drawPhoto(photo){
+  const im=photo.image;
+  const scale=scalePhoto(im,photo.fit,photo.upscale,photo.zoom);
+  const w=im.naturalWidth*scale,h=im.naturalHeight*scale;
+  photo.x=clamp(photo.x,Math.abs(w-W)/2);photo.y=clamp(photo.y,Math.abs(h-H)/2);
+  const ax=(W-w)/2+photo.x,ay=(H-h)/2+photo.y,right=ax+w,bottom=ay+h;
+  const fade=Math.min(photo.feather,w/2,h/2);
   ctx.imageSmoothingQuality='high';
-  $('scale-note').textContent='元画像に対する実際の倍率：約 '+Math.round(scale*100)+'%';
+  if(photo===active){
+    $('scale-note').textContent='選択中：'+im.naturalWidth+' × '+im.naturalHeight+' px ／ 拡大率 約 '+Math.round(scale*100)+'%';
+    if(photos.length>1){
+      const outline=$('selection');
+      outline.style.left=Math.max(0,ax)*100/W+'%';
+      outline.style.top=Math.max(0,ay)*100/H+'%';
+      outline.style.width=(Math.min(W,right)-Math.max(0,ax))*100/W+'%';
+      outline.style.height=(Math.min(H,bottom)-Math.max(0,ay))*100/H+'%';
+      outline.hidden=false;
+    }
+  }
   if(fade<=0 || (ax<0 && ay<0 && right>W && bottom>H)){
-    ctx.drawImage(image,ax,ay,w,h);
+    ctx.drawImage(im,ax,ay,w,h);
     return;
   }
   if(layer.width!==W||layer.height!==H){layer.width=W;layer.height=H;}
@@ -112,7 +152,7 @@ function render(){
   mask.globalCompositeOperation='source-over';
   mask.clearRect(0,0,W,H);
   mask.imageSmoothingQuality='high';
-  mask.drawImage(image,ax,ay,w,h);
+  mask.drawImage(im,ax,ay,w,h);
   mask.globalCompositeOperation='destination-in';
   if(ax>=0) fadeEdge(mask,ax,0,ax+fade,0);
   if(right<=W) fadeEdge(mask,right,0,right-fade,0);
@@ -123,30 +163,122 @@ function render(){
 }
 function reset(){x=0;y=0;zoom.value='100';$('pct').value='100%';pointers.clear();pinch=null;render();}
 function message(value, error=false){status.textContent=value;status.classList.toggle('err',error);}
-async function load(file){
-  if(!file) return;
-  const version = ++generation;
-  if(!/^image\/(?:jpeg|png|webp|avif|gif|bmp)$/i.test(file.type) && !(file.type==='' && /\.(?:jpe?g|png|webp|avif|gif|bmp)$/i.test(file.name))){
-    loading=false;save.disabled=!image||exporting;message('JPEG、PNG、WebP、AVIF、GIF、BMPの写真を選んでください。',true);return;
-  }
-  loading=true;save.disabled=true;message('画像を読み込み中…');
-  const url=URL.createObjectURL(file);
-  try{
-    const picked = new Image();
-    picked.src=url;
-    await picked.decode();
-    if(version!==generation) return;
-    image=picked;
-    frame.classList.add('ready');$('placeholder').hidden=true;
-    zoom.disabled=$('reset').disabled=$('format').disabled=fit.disabled=upscale.disabled=feather.disabled=false;
-    reset();
-    const small = picked.naturalWidth<W||picked.naturalHeight<H;
-    message('元画像：'+picked.naturalWidth+' × '+picked.naturalHeight+' px'+(small?'（原稿より小さい画像）':''));
-  }catch{
-    if(version===generation)message('画像を開けませんでした。別の写真を選んでください。',true);
-  }finally{URL.revokeObjectURL(url);if(version===generation){loading=false;save.disabled=!image||exporting;}}
+function updateControls(){
+  $('file').disabled=loading||photos.length>=MAX;
+  $('pick-text').textContent=photos.length===MAX?'4枚まで追加済み':photos.length?'写真を追加':'写真を選ぶ（最大4枚）';
+  $('layer-panel').hidden=photos.length===0;
+  $('layer-count').textContent=photos.length+' / '+MAX;
+  $('placeholder').hidden=photos.length>0;
+  frame.classList.toggle('ready',photos.length>0);
+  zoom.disabled=$('reset').disabled=$('format').disabled=fit.disabled=upscale.disabled=feather.disabled=!image;
+  save.disabled=!image||loading||exporting;
 }
-$('file').addEventListener('change',e=>{load(e.target.files[0]);e.target.value='';});
+function choose(photo,focus=false){
+  active=photo||null;image=active?.image??null;
+  pointers.clear();pinch=null;
+  if(active){
+    x=active.x;y=active.y;zoom.value=String(active.zoom);fit.value=active.fit;
+    upscale.checked=active.upscale;feather.value=String(active.feather);
+    $('pct').value=zoom.value+'%';$('feather-value').value=feather.value+' px';
+  }
+  updateControls();render();refreshList(focus?'name':'');
+}
+function refreshList(focus=''){
+  const list=$('layer-list');list.replaceChildren();
+  photos.forEach((photo,i)=>{
+    const row=document.createElement('li');
+    const grip=document.createElement('button');grip.type='button';grip.className='layer-grip';grip.textContent='⠿';
+    grip.setAttribute('aria-label',photo.name+'の重ね順を変更（上下矢印キーでも移動）');
+    grip.title='上下にドラッグして重ね順を変更';grip.disabled=photos.length<2||loading;
+    grip.addEventListener('pointerdown',e=>startLayerDrag(e,grip,row,i));
+    grip.addEventListener('pointermove',trackLayerDrag);
+    grip.addEventListener('pointerup',e=>finishLayerDrag(e,true));
+    grip.addEventListener('pointercancel',e=>finishLayerDrag(e,false));
+    grip.addEventListener('lostpointercapture',e=>finishLayerDrag(e,false));
+    grip.addEventListener('keydown',e=>{
+      if(e.key!=='ArrowUp'&&e.key!=='ArrowDown')return;
+      e.preventDefault();const to=i+(e.key==='ArrowUp'?-1:1);
+      if(to>=0&&to<photos.length){active=photo;choose(photo);moveLayer(i,to,true);}
+    });
+    const name=document.createElement('button');name.type='button';name.className='layer-name';name.textContent=photo.name;
+    name.setAttribute('aria-pressed',String(photo===active));name.title=photo.name;
+    name.addEventListener('click',()=>choose(photo,true));
+    const del=document.createElement('button');del.type='button';del.className='layer-remove';del.textContent='削除';del.disabled=loading;
+    del.setAttribute('aria-label',photo.name+'を削除');
+    del.addEventListener('click',()=>{photos.splice(i,1);choose(photo===active?photos[Math.min(i,photos.length-1)]:active,true);message(photos.length?'写真を1枚削除しました。':'写真を選んでください。');if(!photos.length)$('file').focus();});
+    row.append(grip,name,del);list.append(row);
+    if(photo===active&&focus)(focus==='grip'?grip:name).focus();
+  });
+}
+function moveLayer(from,to,focus=false){
+  if(from===to)return;
+  const [photo]=photos.splice(from,1);
+  photos.splice(to,0,photo);
+  render();refreshList();
+  if(focus)$('layer-list').children[to]?.firstElementChild?.focus();
+  message(photo.name+'の重ね順を変更しました。');
+}
+function startLayerDrag(e,grip,row,index){
+  if(e.button!==0||layerDrag||photos.length<2||loading)return;
+  layerDrag={id:e.pointerId,from:index,to:index,row,over:null,started:false,px:e.clientX,py:e.clientY};
+  grip.setPointerCapture(e.pointerId);
+}
+function trackLayerDrag(e){
+  const d=layerDrag;if(!d||d.id!==e.pointerId)return;
+  if(!d.started&&Math.hypot(e.clientX-d.px,e.clientY-d.py)<4)return;
+  d.started=true;d.row.classList.add('dragging');
+  d.over?.classList.remove('drop-before','drop-after');d.over=null;
+  const list=$('layer-list'),box=list.getBoundingClientRect();
+  if(e.clientX<box.left-20||e.clientX>box.right+20||e.clientY<box.top-24||e.clientY>box.bottom+24){d.to=d.from;return;}
+  const rows=Array.from(list.children);
+  let slot=rows.findIndex(row=>{const r=row.getBoundingClientRect();return e.clientY<(r.top+r.bottom)/2;});
+  if(slot<0)slot=rows.length;
+  d.to=slot>d.from?slot-1:slot;
+  if(d.to!==d.from){
+    d.over=rows[Math.min(slot,rows.length-1)];
+    d.over.classList.add(slot===rows.length?'drop-after':'drop-before');
+  }
+}
+function finishLayerDrag(e,commit){
+  const d=layerDrag;if(!d||d.id!==e.pointerId)return;
+  layerDrag=null;d.row.classList.remove('dragging');
+  d.over?.classList.remove('drop-before','drop-after');
+  if(commit&&d.started)moveLayer(d.from,d.to,true);
+}
+function arrange(batch){
+  batch.forEach((photo,i)=>{
+    photo.fit='contain';photo.zoom=44;
+    photo.x=(i%2===0?-1:1)*W/4;
+    photo.y=batch.length===2?0:(i<2?-1:1)*H/4;
+  });
+}
+async function load(files){
+  if(loading)return;
+  const incoming=Array.from(files??[]);
+  if(!incoming.length)return;
+  if(photos.length>=MAX){message('写真は最大4枚です。追加するには写真を1枚削除してください。',true);return;}
+  loading=true;updateControls();refreshList();message('画像を読み込み中…');
+  const first=photos.length===0,added=[];
+  let rejected=0,skipped=0;
+  for(const file of incoming){
+    if(photos.length+added.length>=MAX){skipped++;continue;}
+    if(!/^image\/(?:jpeg|png|webp|avif|gif|bmp)$/i.test(file.type)&&!(file.type===''&&/\.(?:jpe?g|png|webp|avif|gif|bmp)$/i.test(file.name))){rejected++;continue;}
+    const url=URL.createObjectURL(file);
+    try{
+      const picked=new Image();picked.src=url;await picked.decode();
+      const alone=first&&!added.length;
+      added.push({image:picked,name:file.name||'写真',x:0,y:0,fit:alone?'cover':'contain',zoom:alone?100:44,upscale:true,feather:0});
+    }catch{rejected++;}finally{URL.revokeObjectURL(url);}
+  }
+  if(first&&added.length>1)arrange(added);
+  photos.unshift(...added);
+  loading=false;choose(added[0]||active);
+  const details=[added.length?added.length+'枚追加しました。':'新しい写真は追加されませんでした。'];
+  if(skipped)details.push('最大4枚のため、'+skipped+'枚は追加していません。');
+  if(rejected)details.push(rejected+'枚を開けませんでした。JPEG、PNG、WebP、AVIF、GIF、BMPに対応しています。');
+  message(details.join(' '),!added.length);
+}
+$('file').addEventListener('change',e=>{load(e.target.files);e.target.value='';});
 for(const id of ['normal','expanded','safe']){
   const toggle=$(id+'-toggle'), overlay=$(id);
   const sync=()=>{overlay.hidden=!toggle.checked;};
@@ -161,7 +293,7 @@ background.addEventListener('input',render);
 feather.addEventListener('input',()=>{$('feather-value').value=feather.value+' px';render();});
 frame.addEventListener('dragover',e=>{e.preventDefault();frame.classList.add('over');});
 frame.addEventListener('dragleave',()=>frame.classList.remove('over'));
-frame.addEventListener('drop',e=>{e.preventDefault();frame.classList.remove('over');load(e.dataTransfer.files[0]);});
+frame.addEventListener('drop',e=>{e.preventDefault();frame.classList.remove('over');load(e.dataTransfer.files);});
 function coords(event){
   const rect=canvas.getBoundingClientRect();
   return {x:(event.clientX-rect.left)*W/rect.width-W/2,y:(event.clientY-rect.top)*H/rect.height-H/2};
