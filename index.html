@@ -96,6 +96,7 @@ canvas{display:block;width:100%;height:auto;aspect-ratio:1/1}
 <label class="zoom" for="strength">強さ <input id="strength" type="range" min="0" max="100" value="0" disabled><output id="strength-value" for="strength">0%</output></label>
 </div>
 <p id="effect-help" class="help">写真全体を均一にぼかします。</p>
+<div class="controls"><label class="zoom" for="transparency">透過率 <input id="transparency" type="range" min="0" max="100" value="0" disabled><output id="transparency-value" for="transparency">0%</output></label><span class="help">0%は不透明、100%は完全に透明</span></div>
 <p id="scale-note"></p>
 </fieldset>
 <div class="controls"><label for="format">形式</label><select id="format" disabled><option value="image/png">PNG</option><option value="image/jpeg">JPEG</option></select><button class="primary" type="button" id="save" disabled>1920 × 1920 でダウンロード</button></div>
@@ -148,7 +149,7 @@ const ctx = canvas.getContext('2d');
 const layer = document.createElement('canvas');
 const fit = $('fit'), upscale = $('upscale'), paint = $('paint'), background = $('background'), feather = $('feather');
 const W = canvas.width, H = canvas.height;
-const effect=$('effect'),strength=$('strength');
+const effect=$('effect'),strength=$('strength'),transparency=$('transparency');
 const effectsHelp={
   gaussian:'写真全体を均一にぼかします。',
   radial:'中央から放射状に流れるようにぼかします。',
@@ -304,7 +305,7 @@ function render(){
   outline.hidden=true;
   if(!image){$('scale-note').textContent='';return;}
   if(paint.checked){ctx.fillStyle=background.value;ctx.fillRect(0,0,W,H);}
-  Object.assign(active,{x,y,fit:fit.value,upscale:upscale.checked,zoom:Number(zoom.value),feather:Number(feather.value),effect:effect.value,strength:Number(strength.value)});
+  Object.assign(active,{x,y,fit:fit.value,upscale:upscale.checked,zoom:Number(zoom.value),feather:Number(feather.value),effect:effect.value,strength:Number(strength.value),transparency:Number(transparency.value)});
   for(let i=photos.length-1;i>=0;i--)drawPhoto(photos[i]);
   x=active.x;y=active.y;
 }
@@ -328,9 +329,12 @@ function drawPhoto(photo){
       outline.hidden=false;
     }
   }
+  const opacity=1-(photo.transparency||0)/100;
+  if(opacity<=0)return;
   const shown=processed(photo),smooth=!(photo.effect==='pixel'&&photo.strength>0);
   if(fade<=0 || (ax<0 && ay<0 && right>W && bottom>H)){
-    ctx.imageSmoothingEnabled=smooth;ctx.drawImage(shown,ax,ay,w,h);ctx.imageSmoothingEnabled=true;
+    ctx.globalAlpha=opacity;ctx.imageSmoothingEnabled=smooth;ctx.drawImage(shown,ax,ay,w,h);
+    ctx.imageSmoothingEnabled=true;ctx.globalAlpha=1;
     return;
   }
   if(layer.width!==W||layer.height!==H){layer.width=W;layer.height=H;}
@@ -345,7 +349,7 @@ function drawPhoto(photo){
   if(ay>=0) fadeEdge(mask,0,ay,0,ay+fade);
   if(bottom<=H) fadeEdge(mask,0,bottom,0,bottom-fade);
   mask.globalCompositeOperation='source-over';
-  ctx.drawImage(layer,0,0);
+  ctx.globalAlpha=opacity;ctx.drawImage(layer,0,0);ctx.globalAlpha=1;
 }
 function reset(){x=0;y=0;zoom.value='100';$('pct').value='100%';pointers.clear();pinch=null;render();}
 function message(value, error=false){status.textContent=value;status.classList.toggle('err',error);}
@@ -356,7 +360,7 @@ function updateControls(){
   $('layer-count').textContent=photos.length+' / '+MAX;
   $('placeholder').hidden=photos.length>0;
   frame.classList.toggle('ready',photos.length>0);
-  zoom.disabled=$('reset').disabled=$('format').disabled=fit.disabled=upscale.disabled=feather.disabled=effect.disabled=strength.disabled=!image;
+  zoom.disabled=$('reset').disabled=$('format').disabled=fit.disabled=upscale.disabled=feather.disabled=effect.disabled=strength.disabled=transparency.disabled=!image;
   save.disabled=!image||loading||exporting;
 }
 function choose(photo,focus=false){
@@ -368,6 +372,7 @@ function choose(photo,focus=false){
     upscale.checked=active.upscale;feather.value=String(active.feather);
     effect.value=active.effect||'gaussian';strength.value=String(active.strength||0);
     $('strength-value').value=strength.value+'%';$('effect-help').textContent=effectsHelp[effect.value];
+    transparency.value=String(active.transparency||0);$('transparency-value').value=transparency.value+'%';
     $('pct').value=zoom.value+'%';$('feather-value').value=feather.value+' px';
   }
   updateControls();render();refreshList(focus?'name':'');
@@ -471,7 +476,7 @@ function photoAt(point){
       if(b.right<=W)a*=Math.min(1,(b.right-px)/b.fade);
       if(b.bottom<=H)a*=Math.min(1,(b.bottom-py)/b.fade);
     }
-    if(a>.03)return photo;
+    if(a*(1-(photo.transparency||0)/100)>.03)return photo;
   }
   return null;
 }
@@ -497,7 +502,7 @@ async function load(files){
     try{
       const picked=new Image();picked.src=url;await picked.decode();
       const alone=first&&!added.length;
-      added.push({image:picked,alpha:alphaSample(picked),name:file.name||'写真',x:0,y:0,fit:alone?'cover':'contain',zoom:alone?100:44,upscale:true,feather:0,effect:'gaussian',strength:0});
+      added.push({image:picked,alpha:alphaSample(picked),name:file.name||'写真',x:0,y:0,fit:alone?'cover':'contain',zoom:alone?100:44,upscale:true,feather:0,effect:'gaussian',strength:0,transparency:0});
     }catch{rejected++;}finally{URL.revokeObjectURL(url);}
   }
   if(first&&added.length>1)arrange(added);
@@ -523,6 +528,7 @@ background.addEventListener('input',render);
 feather.addEventListener('input',()=>{$('feather-value').value=feather.value+' px';render();});
 effect.addEventListener('change',scheduleEffect);
 strength.addEventListener('input',scheduleEffect);
+transparency.addEventListener('input',()=>{$('transparency-value').value=transparency.value+'%';render();});
 frame.addEventListener('dragover',e=>{e.preventDefault();frame.classList.add('over');});
 frame.addEventListener('dragleave',()=>frame.classList.remove('over'));
 frame.addEventListener('drop',e=>{e.preventDefault();frame.classList.remove('over');load(e.dataTransfer.files);});
