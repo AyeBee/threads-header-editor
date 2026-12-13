@@ -84,6 +84,18 @@ canvas{display:block;width:100%;height:auto;aspect-ratio:1/1}
 <div class="controls"><label for="fit">配置</label><select id="fit" disabled><option value="cover">枠いっぱい</option><option value="contain">写真全体を残す</option></select><label class="toggle"><input id="upscale" type="checkbox" checked disabled>小さい画像を拡大</label></div>
 <div class="controls"><label class="toggle"><input id="paint" type="checkbox" checked>余白を塗る</label><label for="background">背景色</label><input type="color" id="background" value="#ffffff"><label class="zoom" for="feather">端のぼかし <input id="feather" type="range" min="0" max="320" value="0" disabled><output id="feather-value" for="feather">0 px</output></label></div>
 <p class="help">拡大は補間で、元写真にないディテールは復元しません。ぼかしは写真の端を背景になじませます。余白を塗らない場合、PNGでは透明、JPEGでは白になります。</p>
+<div class="controls">
+<label for="effect">写真のぼかし</label>
+<select id="effect" disabled>
+<option value="gaussian">ガウスぼかし</option>
+<option value="radial">放射状ぼかし</option>
+<option value="lens">レンズぼかし（虹彩絞り）</option>
+<option value="tilt">チルトシフト</option>
+<option value="pixel">モザイク（ピクセレート）</option>
+</select>
+<label class="zoom" for="strength">強さ <input id="strength" type="range" min="0" max="100" value="0" disabled><output id="strength-value" for="strength">0%</output></label>
+</div>
+<p id="effect-help" class="help">写真全体を均一にぼかします。</p>
 <p id="scale-note"></p>
 </fieldset>
 <div class="controls"><label for="format">形式</label><select id="format" disabled><option value="image/png">PNG</option><option value="image/jpeg">JPEG</option></select><button class="primary" type="button" id="save" disabled>1920 × 1920 でダウンロード</button></div>
@@ -136,6 +148,23 @@ const ctx = canvas.getContext('2d');
 const layer = document.createElement('canvas');
 const fit = $('fit'), upscale = $('upscale'), paint = $('paint'), background = $('background'), feather = $('feather');
 const W = canvas.width, H = canvas.height;
+const effect=$('effect'),strength=$('strength');
+const effectsHelp={
+  gaussian:'写真全体を均一にぼかします。',
+  radial:'中央から放射状に流れるようにぼかします。',
+  lens:'中央の楕円を残し、外側を丸いにじみでぼかします。',
+  tilt:'中央の横帯にピントを残し、上下をぼかします。',
+  pixel:'写真を四角い色のブロックに置き換えます。'
+};
+let effectRaf=0;
+function scheduleEffect(){
+  $('strength-value').value=strength.value+'%';
+  $('effect-help').textContent=effectsHelp[effect.value];
+  if(!effectRaf)effectRaf=requestAnimationFrame(()=>{effectRaf=0;render();});
+}
+function flushEffect(){
+  if(effectRaf){cancelAnimationFrame(effectRaf);effectRaf=0;render();}
+}
 let image=null,x=0,y=0,pinch=null,loading=false,exporting=false,active=null,layerDrag=null;
 const photos=[];
 const MAX=4;
@@ -147,6 +176,121 @@ function fadeEdge(context,x0,y0,x1,y1){
   gradient.addColorStop(1,'rgba(0,0,0,1)');
   context.fillStyle=gradient;
   context.fillRect(0,0,W,H);
+}
+function surface(w,h){
+  const c=document.createElement('canvas');c.width=w;c.height=h;return c;
+}
+// Three separable box passes approximate a Gaussian. Work in premultiplied alpha.
+function boxPass(src,dst,w,h,r,vertical){
+  const span=vertical?h:w,lines=vertical?w:h,stride=vertical?w*4:4,den=2*r+1;
+  for(let line=0;line<lines;line++){
+    const base=line*(vertical?4:w*4);
+    for(let channel=0;channel<4;channel++){
+      const start=base+channel;
+      let sum=src[start]*(r+1);
+      for(let i=1;i<=r;i++)sum+=src[start+Math.min(span-1,i)*stride];
+      for(let p=0;p<span;p++){
+        dst[start+p*stride]=sum/den;
+        sum+=src[start+Math.min(span-1,p+r+1)*stride]-src[start+Math.max(0,p-r)*stride];
+      }
+    }
+  }
+}
+function gaussian(src,sigma){
+  const w=src.width,h=src.height,c=surface(w,h),dst=c.getContext('2d');
+  const bytes=src.getContext('2d').getImageData(0,0,w,h);
+  const a=new Float32Array(bytes.data.length),b=new Float32Array(a.length);
+  for(let i=0;i<a.length;i+=4){
+    const alpha=bytes.data[i+3]/255;
+    for(let k=0;k<3;k++)a[i+k]=bytes.data[i+k]*alpha;
+    a[i+3]=bytes.data[i+3];
+  }
+  const ideal=Math.sqrt(4*sigma*sigma+1);
+  let lower=Math.floor(ideal);if(lower%2===0)lower--;
+  const m=Math.round((12*sigma*sigma-3*lower*lower-12*lower-9)/(-4*lower-4));
+  for(let j=0;j<3;j++){
+    const r=((j<m?lower:lower+2)-1)/2;
+    if(r){boxPass(a,b,w,h,r,false);boxPass(b,a,w,h,r,true);}
+  }
+  for(let i=0;i<a.length;i+=4){
+    const inv=a[i+3]>.1?255/a[i+3]:0;
+    for(let k=0;k<3;k++)bytes.data[i+k]=a[i+k]*inv;
+    bytes.data[i+3]=a[i+3];
+  }
+  dst.putImageData(bytes,0,0);return c;
+}
+function radial(src,amount){
+  const w=src.width,h=src.height,c=surface(w,h),out=c.getContext('2d');
+  const count=14;out.globalCompositeOperation='lighter';
+  for(let i=0;i<count;i++){
+    const z=1+amount*.58*i/(count-1);
+    out.globalAlpha=1/count;
+    out.drawImage(src,(1-z)*w/2,(1-z)*h/2,w*z,h*z);
+  }
+  return c;
+}
+function padSurface(src,pad){
+  const w=src.width,h=src.height,c=surface(w+2*pad,h+2*pad),x=c.getContext('2d');
+  const X=[[0,1,0,pad],[0,w,pad,w],[w-1,1,pad+w,pad]],Y=[[0,1,0,pad],[0,h,pad,h],[h-1,1,pad+h,pad]];
+  for(const [sx,sw,dx,dw] of X)for(const [sy,sh,dy,dh] of Y)x.drawImage(src,sx,sy,sw,sh,dx,dy,dw,dh);
+  return c;
+}
+function lensDisc(src,radius){
+  const w=src.width,h=src.height,c=surface(w,h),x=c.getContext('2d'),p=Math.ceil(radius)+2;
+  const padded=padSurface(src,p),taps=32;
+  x.globalCompositeOperation='lighter';x.globalAlpha=1/taps;
+  for(let i=0;i<taps;i++){
+    const r=radius*Math.sqrt((i+.5)/taps),t=i*2.399963229728653;
+    x.drawImage(padded,p+Math.cos(t)*r,p+Math.sin(t)*r,w,h,0,0,w,h);
+  }
+  return c;
+}
+function focusBlend(original,blurred,lens){
+  const w=original.width,h=original.height,out=surface(w,h),mask=surface(w,h);
+  const dest=out.getContext('2d'),ctx=mask.getContext('2d');
+  for(let pass=0;pass<2;pass++){
+    ctx.globalCompositeOperation='source-over';ctx.clearRect(0,0,w,h);
+    ctx.drawImage(pass?blurred:original,0,0);
+    ctx.globalCompositeOperation='destination-in';
+    ctx.save();let grad,stops;
+    if(lens){
+      ctx.scale(w,h);grad=ctx.createRadialGradient(.5,.5,.18,.5,.5,.53);
+      stops=[[0,1],[1,0]];
+    }else{
+      grad=ctx.createLinearGradient(0,0,0,h);stops=[[0,0],[.31,0],[.43,1],[.57,1],[.69,0],[1,0]];
+    }
+    for(const [position,alpha] of stops)grad.addColorStop(position,'rgba(0,0,0,'+(pass?1-alpha:alpha)+')');
+    ctx.fillStyle=grad;ctx.fillRect(0,0,lens?1:w,lens?1:h);ctx.restore();
+    dest.globalCompositeOperation=pass?'lighter':'source-over';dest.drawImage(mask,0,0);
+  }
+  return out;
+}
+function processed(photo){
+  const im=photo.image,n=photo.strength||0;
+  if(!n){photo.effectCache=null;return im;}
+  const kind=photo.effect||'gaussian',key=kind+':'+n;
+  if(photo.effectCache?.key===key)return photo.effectCache.canvas;
+  const size=Math.min(1,960/Math.max(im.naturalWidth,im.naturalHeight));
+  const w=Math.max(1,Math.round(im.naturalWidth*size)),h=Math.max(1,Math.round(im.naturalHeight*size));
+  const amount=n/100,max=Math.max(w,h);
+  const src=surface(w,h),ctx=src.getContext('2d',{willReadFrequently:true});
+  ctx.imageSmoothingQuality='high';ctx.drawImage(im,0,0,w,h);
+  let result;
+  switch(kind){
+    case 'radial':result=radial(src,amount);break;
+    case 'lens':result=focusBlend(src,lensDisc(src,1+max*.045*amount),true);break;
+    case 'tilt':result=focusBlend(src,gaussian(src,.55+max*.064*amount),false);break;
+    case 'pixel':{
+      const block=1+max*.105*amount;
+      const tiny=surface(Math.max(1,Math.round(w/block)),Math.max(1,Math.round(h/block)));
+      const avg=tiny.getContext('2d');avg.imageSmoothingQuality='high';avg.drawImage(src,0,0,tiny.width,tiny.height);
+      result=surface(w,h);const out=result.getContext('2d');out.imageSmoothingEnabled=false;out.drawImage(tiny,0,0,w,h);
+      break;
+    }
+    default:result=gaussian(src,.55+max*.045*amount);
+  }
+  photo.effectCache={key,canvas:result};
+  return result;
 }
 function scalePhoto(im,mode,allow,percent){
   const fitScale=(mode==='contain'?Math.min:Math.max)(W/im.naturalWidth,H/im.naturalHeight);
@@ -160,7 +304,7 @@ function render(){
   outline.hidden=true;
   if(!image){$('scale-note').textContent='';return;}
   if(paint.checked){ctx.fillStyle=background.value;ctx.fillRect(0,0,W,H);}
-  Object.assign(active,{x,y,fit:fit.value,upscale:upscale.checked,zoom:Number(zoom.value),feather:Number(feather.value)});
+  Object.assign(active,{x,y,fit:fit.value,upscale:upscale.checked,zoom:Number(zoom.value),feather:Number(feather.value),effect:effect.value,strength:Number(strength.value)});
   for(let i=photos.length-1;i>=0;i--)drawPhoto(photos[i]);
   x=active.x;y=active.y;
 }
@@ -184,8 +328,9 @@ function drawPhoto(photo){
       outline.hidden=false;
     }
   }
+  const shown=processed(photo),smooth=!(photo.effect==='pixel'&&photo.strength>0);
   if(fade<=0 || (ax<0 && ay<0 && right>W && bottom>H)){
-    ctx.drawImage(im,ax,ay,w,h);
+    ctx.imageSmoothingEnabled=smooth;ctx.drawImage(shown,ax,ay,w,h);ctx.imageSmoothingEnabled=true;
     return;
   }
   if(layer.width!==W||layer.height!==H){layer.width=W;layer.height=H;}
@@ -193,7 +338,7 @@ function drawPhoto(photo){
   mask.globalCompositeOperation='source-over';
   mask.clearRect(0,0,W,H);
   mask.imageSmoothingQuality='high';
-  mask.drawImage(im,ax,ay,w,h);
+  mask.imageSmoothingEnabled=smooth;mask.drawImage(shown,ax,ay,w,h);
   mask.globalCompositeOperation='destination-in';
   if(ax>=0) fadeEdge(mask,ax,0,ax+fade,0);
   if(right<=W) fadeEdge(mask,right,0,right-fade,0);
@@ -211,15 +356,18 @@ function updateControls(){
   $('layer-count').textContent=photos.length+' / '+MAX;
   $('placeholder').hidden=photos.length>0;
   frame.classList.toggle('ready',photos.length>0);
-  zoom.disabled=$('reset').disabled=$('format').disabled=fit.disabled=upscale.disabled=feather.disabled=!image;
+  zoom.disabled=$('reset').disabled=$('format').disabled=fit.disabled=upscale.disabled=feather.disabled=effect.disabled=strength.disabled=!image;
   save.disabled=!image||loading||exporting;
 }
 function choose(photo,focus=false){
+  flushEffect();
   active=photo||null;image=active?.image??null;
   pointers.clear();pinch=null;
   if(active){
     x=active.x;y=active.y;zoom.value=String(active.zoom);fit.value=active.fit;
     upscale.checked=active.upscale;feather.value=String(active.feather);
+    effect.value=active.effect||'gaussian';strength.value=String(active.strength||0);
+    $('strength-value').value=strength.value+'%';$('effect-help').textContent=effectsHelp[effect.value];
     $('pct').value=zoom.value+'%';$('feather-value').value=feather.value+' px';
   }
   updateControls();render();refreshList(focus?'name':'');
@@ -349,7 +497,7 @@ async function load(files){
     try{
       const picked=new Image();picked.src=url;await picked.decode();
       const alone=first&&!added.length;
-      added.push({image:picked,alpha:alphaSample(picked),name:file.name||'写真',x:0,y:0,fit:alone?'cover':'contain',zoom:alone?100:44,upscale:true,feather:0});
+      added.push({image:picked,alpha:alphaSample(picked),name:file.name||'写真',x:0,y:0,fit:alone?'cover':'contain',zoom:alone?100:44,upscale:true,feather:0,effect:'gaussian',strength:0});
     }catch{rejected++;}finally{URL.revokeObjectURL(url);}
   }
   if(first&&added.length>1)arrange(added);
@@ -373,6 +521,8 @@ upscale.addEventListener('change',render);
 paint.addEventListener('change',()=>{background.disabled=!paint.checked;render();});
 background.addEventListener('input',render);
 feather.addEventListener('input',()=>{$('feather-value').value=feather.value+' px';render();});
+effect.addEventListener('change',scheduleEffect);
+strength.addEventListener('input',scheduleEffect);
 frame.addEventListener('dragover',e=>{e.preventDefault();frame.classList.add('over');});
 frame.addEventListener('dragleave',()=>frame.classList.remove('over'));
 frame.addEventListener('drop',e=>{e.preventDefault();frame.classList.remove('over');load(e.dataTransfer.files);});
@@ -433,6 +583,7 @@ frame.addEventListener('keydown',e=>{
 });
 save.addEventListener('click',()=>{
   if(!image||loading||exporting)return;
+  flushEffect();
   exporting=true;save.disabled=true;
   const jpeg=$('format').value==='image/jpeg';
   let source=canvas;
